@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import http from 'node:http';
 import { Client, GatewayIntentBits } from 'discord.js';
+import { readFileSync } from 'node:fs';
 
 const { DISCORD_TOKEN, CHANNEL_ID } = process.env;
 const PORT = process.env.PORT || 3000;
@@ -14,39 +15,29 @@ if (!DISCORD_TOKEN || !CHANNEL_ID) {
 // Pepe only sends messages, so the Guilds intent is enough.
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
-async function getQuote() {
-  const res = await fetch('https://zenquotes.io/api/random');
-  if (!res.ok) throw new Error(`ZenQuotes answered ${res.status}`);
-  const [quote] = await res.json();
-  if (!quote?.q) throw new Error('ZenQuotes returned no quote');
-  return quote;
-}
+// 365 quotes in English and Spanish, stored in the repo. No API calls needed.
+const QUOTES = JSON.parse(readFileSync(new URL('./quotes.json', import.meta.url), 'utf8'));
+let deck = [];
 
-// Free Google Translate endpoint (no key needed). If it fails, Pepe posts English only.
-async function toSpanish(text) {
-  const params = new URLSearchParams({ client: 'gtx', sl: 'en', tl: 'es', dt: 't', q: text });
-  const res = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`, {
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!res.ok) throw new Error(`Translator answered ${res.status}`);
-  const data = await res.json();
-  const spanish = data?.[0]?.map((part) => part[0]).join('').trim();
-  if (!spanish) throw new Error('Translator returned no text');
-  return spanish;
+// Shuffle all quotes and hand them out one by one, so none repeats until all are used.
+function nextQuote() {
+  if (deck.length === 0) {
+    deck = [...QUOTES];
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+  }
+  return deck.pop();
 }
 
 async function sendBoost() {
   try {
     const channel = await client.channels.fetch(CHANNEL_ID);
-    const { q, a } = await getQuote();
-    let message = `🚀 **Daily Boost:** "${q}" — *${a}*`;
-    try {
-      message += `\n🇪🇸 "${await toSpanish(q)}"`;
-    } catch (error) {
-      console.error('Translation failed, sending English only:', error.message);
-    }
+    const { en, es, author } = nextQuote();
+    const message = `🚀 **Daily Boost:** "${en}" — *${author}*\n🇪🇸 "${es}"`;
     await channel.send(message);
-    console.log(`Sent: ${message}`);
+    console.log(`Sent: ${message} (${deck.length} left before reshuffle)`);
   } catch (error) {
     // Log and keep running; the next round will try again.
     console.error('Could not send the boost:', error.message);
