@@ -40,49 +40,52 @@ client.once('clientReady', (c) => {
   setInterval(sendBoost, EVERY_MINUTES * 60 * 1000);
 });
 
-// Log why a login stalls (bad token, Discord rate limits on the host's IP).
+
 client.on('error', (e) => console.error('Discord error:', e.message));
 client.on('warn', (m) => console.warn('Discord warning:', m));
-client.on('debug', (m) => {
-  if (!/heartbeat/i.test(m)) console.log('[discord]', m);
-});
 
-// Check whether this host can reach Discord at all, and what Discord answers.
-async function checkDiscordReachable() {
+let status = 'Pepe is starting';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Ask Discord once whether this host is allowed in. Render's IPs are shared,
+// so Discord sometimes blocks them for a while (HTTP 429 with retry-after).
+// Returns how many seconds to wait, or 0 if we can log in now.
+async function secondsToWait() {
   try {
     const res = await fetch('https://discord.com/api/v10/gateway', { signal: AbortSignal.timeout(15000) });
-    const body = (await res.text()).slice(0, 200).replace(/\s+/g, ' ');
-    console.log(
-      `Discord check: HTTP ${res.status}, retry-after=${res.headers.get('retry-after')}, ` +
-        `scope=${res.headers.get('x-ratelimit-scope')}, body=${body}`,
-    );
+    if (res.status !== 429) return 0;
+    return Number(res.headers.get('retry-after')) || 60;
   } catch (e) {
-    console.error('Discord check failed (no answer):', e.cause?.code || e.name, e.message);
+    console.error('Could not reach Discord:', e.cause?.code || e.message);
+    return 60;
   }
 }
-checkDiscordReachable();
-client.rest.on('rateLimited', (info) =>
-  console.warn(`Rate limited on ${info.route} for ${info.timeToReset} ms (global: ${info.global})`),
-);
 
-console.log('Logging in to Discord...');
-client.login(DISCORD_TOKEN).catch((e) => {
-  console.error('Login failed:', e.message);
-  process.exit(1);
-});
-
-// If Discord never says we're ready, exit so Render restarts the service.
-setTimeout(() => {
-  if (!client.isReady()) {
-    console.error('Still not connected to Discord after 2 minutes. Exiting so Render restarts Pepe.');
+async function start() {
+  for (;;) {
+    const wait = await secondsToWait();
+    if (wait === 0) break;
+    const minutes = Math.ceil(wait / 60);
+    status = `Pepe is waiting: Discord is blocking this server for about ${minutes} more minutes`;
+    console.warn(`Discord rate limit on this server's IP. Waiting ${minutes} minutes before trying again.`);
+    // Wait the full time without retrying, so the block isn't extended.
+    await sleep((wait + 15) * 1000);
+  }
+  status = 'Pepe is connecting';
+  console.log('Logging in to Discord...');
+  try {
+    await client.login(DISCORD_TOKEN);
+  } catch (e) {
+    console.error('Login failed:', e.message);
     process.exit(1);
   }
-}, 2 * 60 * 1000);
+}
+start();
 
 // Health check for Render and UptimeRobot (answers GET and HEAD).
 http
   .createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end(client.isReady() ? 'Pepe is awake' : 'Pepe is starting');
+    res.end(client.isReady() ? 'Pepe is awake' : status);
   })
   .listen(PORT, () => console.log(`Health check on port ${PORT}`));
