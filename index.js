@@ -44,8 +44,23 @@ client.once('clientReady', (c) => {
 client.on('error', (e) => console.error('Discord error:', e.message));
 client.on('warn', (m) => console.warn('Discord warning:', m));
 client.on('debug', (m) => {
-  if (/429|rate|limit|identify|session|close|heartbeat ack|ready/i.test(m)) console.log('[discord]', m);
+  if (!/heartbeat/i.test(m)) console.log('[discord]', m);
 });
+
+// Check whether this host can reach Discord at all, and what Discord answers.
+async function checkDiscordReachable() {
+  try {
+    const res = await fetch('https://discord.com/api/v10/gateway', { signal: AbortSignal.timeout(15000) });
+    const body = (await res.text()).slice(0, 200).replace(/\s+/g, ' ');
+    console.log(
+      `Discord check: HTTP ${res.status}, retry-after=${res.headers.get('retry-after')}, ` +
+        `scope=${res.headers.get('x-ratelimit-scope')}, body=${body}`,
+    );
+  } catch (e) {
+    console.error('Discord check failed (no answer):', e.cause?.code || e.name, e.message);
+  }
+}
+checkDiscordReachable();
 client.rest.on('rateLimited', (info) =>
   console.warn(`Rate limited on ${info.route} for ${info.timeToReset} ms (global: ${info.global})`),
 );
