@@ -22,12 +22,31 @@ async function getQuote() {
   return quote;
 }
 
+// Free Google Translate endpoint (no key needed). If it fails, Pepe posts English only.
+async function toSpanish(text) {
+  const params = new URLSearchParams({ client: 'gtx', sl: 'en', tl: 'es', dt: 't', q: text });
+  const res = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`, {
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error(`Translator answered ${res.status}`);
+  const data = await res.json();
+  const spanish = data?.[0]?.map((part) => part[0]).join('').trim();
+  if (!spanish) throw new Error('Translator returned no text');
+  return spanish;
+}
+
 async function sendBoost() {
   try {
     const channel = await client.channels.fetch(CHANNEL_ID);
     const { q, a } = await getQuote();
-    await channel.send(`🚀 **Daily Boost:** "${q}" — *${a}*`);
-    console.log(`Sent: "${q}" — ${a}`);
+    let message = `🚀 **Daily Boost:** "${q}" — *${a}*`;
+    try {
+      message += `\n🇪🇸 "${await toSpanish(q)}"`;
+    } catch (error) {
+      console.error('Translation failed, sending English only:', error.message);
+    }
+    await channel.send(message);
+    console.log(`Sent: ${message}`);
   } catch (error) {
     // Log and keep running; the next round will try again.
     console.error('Could not send the boost:', error.message);
