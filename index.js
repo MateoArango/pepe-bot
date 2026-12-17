@@ -40,7 +40,29 @@ client.once('clientReady', (c) => {
   setInterval(sendBoost, EVERY_MINUTES * 60 * 1000);
 });
 
-client.login(DISCORD_TOKEN);
+// Log why a login stalls (bad token, Discord rate limits on the host's IP).
+client.on('error', (e) => console.error('Discord error:', e.message));
+client.on('warn', (m) => console.warn('Discord warning:', m));
+client.on('debug', (m) => {
+  if (/429|rate|limit|identify|session|close|heartbeat ack|ready/i.test(m)) console.log('[discord]', m);
+});
+client.rest.on('rateLimited', (info) =>
+  console.warn(`Rate limited on ${info.route} for ${info.timeToReset} ms (global: ${info.global})`),
+);
+
+console.log('Logging in to Discord...');
+client.login(DISCORD_TOKEN).catch((e) => {
+  console.error('Login failed:', e.message);
+  process.exit(1);
+});
+
+// If Discord never says we're ready, exit so Render restarts the service.
+setTimeout(() => {
+  if (!client.isReady()) {
+    console.error('Still not connected to Discord after 2 minutes. Exiting so Render restarts Pepe.');
+    process.exit(1);
+  }
+}, 2 * 60 * 1000);
 
 // Health check for Render and UptimeRobot (answers GET and HEAD).
 http
