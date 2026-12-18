@@ -35,7 +35,7 @@ async function sendBoost() {
   try {
     const channel = await client.channels.fetch(CHANNEL_ID);
     const { en, es, author, emoji } = nextQuote();
-    const message = `🚀 **Daily Boost:** "${en}" ${emoji} — *${author}*\n🇪🇸 "${es}"`;
+    const message = `🐸 **Daily Boost:** "${en}" ${emoji} — *${author}*\n🇪🇸 "${es}"`;
     await channel.send(message);
     console.log(`Sent: ${message} (${deck.length} left before reshuffle)`);
   } catch (error) {
