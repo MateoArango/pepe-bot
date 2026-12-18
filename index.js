@@ -2,10 +2,15 @@ import 'dotenv/config';
 import http from 'node:http';
 import { Client, GatewayIntentBits } from 'discord.js';
 import { readFileSync } from 'node:fs';
+import cron from 'node-cron';
 
 const { DISCORD_TOKEN, CHANNEL_ID } = process.env;
 const PORT = process.env.PORT || 3000;
-const EVERY_MINUTES = Number(process.env.EVERY_MINUTES || 5);
+// Optional repeating posts for testing (e.g. EVERY_MINUTES=5). Off by default.
+const EVERY_MINUTES = Number(process.env.EVERY_MINUTES ?? 0);
+// Daily post time (24h, HH:MM) in Colombia time. Leave empty to turn it off.
+const DAILY_TIME = process.env.DAILY_TIME ?? '08:00';
+const TIMEZONE = process.env.TIMEZONE || 'America/Bogota';
 
 if (!DISCORD_TOKEN || !CHANNEL_ID) {
   console.error('Missing DISCORD_TOKEN or CHANNEL_ID.');
@@ -45,9 +50,20 @@ async function sendBoost() {
 }
 
 client.once('clientReady', (c) => {
-  console.log(`${c.user.tag} is online. Posting every ${EVERY_MINUTES} minutes.`);
-  sendBoost();
-  setInterval(sendBoost, EVERY_MINUTES * 60 * 1000);
+  console.log(`${c.user.tag} is online.`);
+
+  if (EVERY_MINUTES > 0) {
+    console.log(`Posting every ${EVERY_MINUTES} minutes.`);
+    sendBoost();
+    setInterval(sendBoost, EVERY_MINUTES * 60 * 1000);
+  }
+
+  const daily = DAILY_TIME.match(/^(\d{1,2}):(\d{2})$/);
+  if (daily) {
+    const [, hour, minute] = daily;
+    cron.schedule(`${Number(minute)} ${Number(hour)} * * *`, sendBoost, { timezone: TIMEZONE });
+    console.log(`Daily post at ${DAILY_TIME} (${TIMEZONE}).`);
+  }
 });
 
 
